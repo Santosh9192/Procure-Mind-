@@ -1,0 +1,114 @@
+# ProcureMind production-like stack: PostgreSQL, Redis, API and web UI.
+# 1. Copy .env.example to .env and set the secrets.
+# 2. docker compose up -d --build
+# 3. Open http://localhost:8080
+name: procuremind
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-procuremind}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-procuremind}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-procuremind} -d ${POSTGRES_DB:-procuremind}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - procuremind
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "no"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - procuremind
+
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: production
+      DEBUG: "false"
+      LOG_JSON: "true"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-procuremind}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-procuremind}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      RATE_LIMIT_ENABLED: "true"
+      RATE_LIMIT_REDIS_URL: redis://redis:6379/0
+      STORAGE_DIR: /app/storage
+      CHROMA_DIR: /app/storage/chroma
+      MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-10}
+      LLM_ENABLED: ${LLM_ENABLED:-false}
+      AGENT_LLM_ENABLED: ${AGENT_LLM_ENABLED:-false}
+      RAG_ENABLED: ${RAG_ENABLED:-false}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:4b}
+      LLM_MAX_CONCURRENCY: ${LLM_MAX_CONCURRENCY:-2}
+    extra_hosts:
+      # Lets the container reach an Ollama server running on the host (Linux).
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - storage:/app/storage
+      - artifacts:/app/artifacts
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=4).status == 200 else 1)"
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+    networks:
+      - procuremind
+
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - procuremind
+
+volumes:
+  pgdata:
+  redisdata:
+  storage:
+  artifacts:
+
+networks:
+  procuremind:
+    driver: bridge

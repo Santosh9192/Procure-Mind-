@@ -1,0 +1,14 @@
+# Normalize text files to LF in the repository, so Linux containers and CI behave the same.
+* text=auto eol=lf
+
+# Shell scripts must keep LF endings or they fail inside Linux containers.
+*.sh text eol=lf
+
+# Binary assets are never converted.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.joblib binary

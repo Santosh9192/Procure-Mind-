@@ -1,0 +1,15 @@
+# Files not needed inside the API image. Source code and requirements stay included.
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.env
+.env.*
+!.env.example
+tests
+storage
+artifacts
+ml/artifacts
+*.log
+.pgdata

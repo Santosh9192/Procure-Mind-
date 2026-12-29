@@ -1,0 +1,264 @@
+"""Write documentation/ml-evaluation.md from saved model metrics.
+
+Usage (from backend/):
+
+    .venv/Scripts/python.exe scripts/evaluate_ml_models.py            # active model in the DB
+    .venv/Scripts/python.exe scripts/evaluate_ml_models.py --latest   # newest artifact on disk
+    .venv/Scripts/python.exe scripts/evaluate_ml_models.py --train    # train first, then report
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+from typing import Any
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+REPO_DIR = BACKEND_DIR.parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from ml.config import (  # noqa: E402
+    ANOMALY_PARAMETERS,
+    CLASSIFIER_PARAMETERS,
+    DEFAULT_ANOMALY_QUANTILE,
+    MODEL_NAME,
+    RISK_DISCLAIMER,
+    default_artifact_root,
+)
+from ml.inference import ModelBundle  # noqa: E402
+from ml.persistence import list_versions, read_json  # noqa: E402
+
+OUTPUT_PATH = REPO_DIR / "documentation" / "ml-evaluation.md"
+
+
+def _find_latest_artifact(root: Path) -> Path:
+    versions = list_versions(root, MODEL_NAME)
+    if not versions:
+        raise SystemExit(f"No trained model under {root}. Run scripts/train_ml_models.py first.")
+    return root / MODEL_NAME / versions[-1]
+
+
+def _active_artifact(root: Path) -> Path:
+    try:
+        from app.db.session import SessionLocal
+        from app.services import ml_service
+
+        with SessionLocal() as db:
+            row = ml_service.get_model_row(db)
+            return Path(row.artifact_path)
+    except Exception as exc:  # database or model unavailable: fall back to disk
+        print(f"Could not read the active model from the database ({exc}); using the latest artifacts.")
+        return _find_latest_artifact(root)
+
+
+def _table(headers: list[str], rows: list[list[Any]]) -> str:
+    lines = ["| " + " | ".join(headers) + " |", "|" + "|".join(["---"] * len(headers)) + "|"]
+    lines += ["| " + " | ".join(str(cell) for cell in row) + " |" for row in rows]
+    return "\n".join(lines)
+
+
+def _metric_rows(metrics: dict[str, Any], names: list[str]) -> list[list[Any]]:
+    rows = []
+    for name in names:
+        report = (metrics.get("classifier", {}) or {}).get(name, {})
+        rows.append(
+            [
+                name,
+                report.get("rows", "-"),
+                report.get("positives", "-"),
+                report.get("precision", "-"),
+                report.get("recall", "-"),
+                report.get("f1", "-"),
+                report.get("pr_auc", "-"),
+                report.get("roc_auc", "-"),
+                report.get("false_positive_rate", "-"),
+            ]
+        )
+    return rows
+
+
+def _anomaly_rows(metrics: dict[str, Any], names: list[str]) -> list[list[Any]]:
+    rows = []
+    for name in names:
+        report = (metrics.get("anomaly", {}) or {}).get(name, {})
+        rows.append(
+            [
+                name,
+                report.get("rows", "-"),
+                report.get("anomalies", "-"),
+                report.get("precision", "-"),
+                report.get("recall", "-"),
+                report.get("f1", "-"),
+                report.get("pr_auc", "-"),
+                report.get("roc_auc", "-"),
+                report.get("false_positive_rate", "-"),
+                report.get("threshold_score", "-"),
+            ]
+        )
+    return rows
+
+
+def _confusion(report: dict[str, Any]) -> str:
+    matrix = report.get("confusion_matrix", {})
+    return (
+        f"TN={matrix.get('true_negative', '-')}, FP={matrix.get('false_positive', '-')}, "
+        f"FN={matrix.get('false_negative', '-')}, TP={matrix.get('true_positive', '-')}"
+    )
+
+
+def build_markdown(bundle: ModelBundle) -> str:
+    metrics = bundle.metrics
+    metadata = bundle.metadata
+    dataset = metrics.get("dataset", {})
+    splits = metrics.get("splits", {})
+    classifier_test = metrics.get("classifier", {}).get("test", {})
+    anomaly_test = metrics.get("anomaly", {}).get("test", {})
+
+    scenario_rows = [[name, count] for name, count in sorted((dataset.get("scenario_counts") or {}).items())]
+    split_rows = [
+        [
+            name,
+            summary.get("rows", "-"),
+            summary.get("vendors", "-"),
+            summary.get("fraud_rows", "-"),
+            summary.get("anomaly_rows", "-"),
+            summary.get("date_from", "-"),
+            summary.get("date_to", "-"),
+        ]
+        for name, summary in splits.items()
+    ]
+    importance_rows = [
+        [index + 1, item["feature"], item["importance"]]
+        for index, item in enumerate((bundle.feature_importance or [])[:15])
+    ]
+
+    parts = [
+        "# ML Evaluation Report",
+        "",
+        f"Model: `{metadata.get('model_name')}` version `{metadata.get('version')}`",
+        "",
+        f"> {RISK_DISCLAIMER}",
+        "",
+        "## Dataset",
+        "",
+        "The dataset is generated by `ml.synthetic.generate_synthetic_dataset`. "
+        f"It uses seed {dataset.get('seed')}, {dataset.get('months')} months and "
+        f"{dataset.get('vendor_count')} vendors, for {dataset.get('rows')} invoice rows.",
+        "",
+        f"- Fraud label rate: {dataset.get('fraud_rate')}",
+        f"- Anomaly label rate: {dataset.get('anomaly_rate')}",
+        f"- Dataset fingerprint: `{dataset.get('dataset_fingerprint')}`",
+        "",
+        "### Scenario counts",
+        "",
+        _table(["Scenario", "Rows"], scenario_rows),
+        "",
+        "## Splits",
+        "",
+        dataset.get("split_strategy", ""),
+        "",
+        _table(["Split", "Rows", "Vendors", "Fraud rows", "Anomaly rows", "From", "To"], split_rows),
+        "",
+        "## Fraud classifier (Random Forest)",
+        "",
+        f"Parameters: `{CLASSIFIER_PARAMETERS}`. Decision threshold: "
+        f"{metadata.get('classifier', {}).get('decision_threshold')} (chosen on validation F1).",
+        "",
+        _table(
+            ["Split", "Rows", "Positives", "Precision", "Recall", "F1", "PR-AUC", "ROC-AUC", "FPR"],
+            _metric_rows(metrics, ["train", "validation", "test"]),
+        ),
+        "",
+        f"Test confusion matrix: {_confusion(classifier_test)}",
+        "",
+        "## Isolation Forest (unsupervised)",
+        "",
+        f"Parameters: `{ANOMALY_PARAMETERS}`. Trained on normal training rows only. "
+        f"Threshold at anomaly score {anomaly_test.get('threshold_score')} "
+        f"(validation F1; initial quantile {DEFAULT_ANOMALY_QUANTILE}).",
+        "",
+        _table(
+            [
+                "Split",
+                "Rows",
+                "Anomalies",
+                "Precision",
+                "Recall",
+                "F1",
+                "PR-AUC",
+                "ROC-AUC",
+                "FPR",
+                "Threshold",
+            ],
+            _anomaly_rows(metrics, ["validation", "test"]),
+        ),
+        "",
+        f"Test confusion matrix: {_confusion(anomaly_test)}",
+        "",
+        "### Anomaly scores are not fraud probabilities",
+        "",
+        "- The anomaly score is a 0-100 distance from the learned normal behaviour. "
+        "0 means most normal, 100 means most unusual.",
+        "- The fraud probability is a supervised estimate from labelled synthetic scenarios.",
+        "- Both values are reported side by side; one does not replace the other.",
+        "",
+        "## Top global feature importances",
+        "",
+        _table(["Rank", "Feature", "Importance"], importance_rows),
+        "",
+        "## Reproduce",
+        "",
+        "```bash",
+        "cd backend",
+        ".venv/Scripts/python.exe scripts/train_ml_models.py",
+        ".venv/Scripts/python.exe scripts/evaluate_ml_models.py",
+        "```",
+        "",
+        "Same seed and vendor count give the same dataset fingerprint, split and metrics.",
+        "",
+        "## Limitations",
+        "",
+        "- All data is synthetic. Do not claim real-world fraud detection accuracy from these numbers.",
+        "- The label rules are built into the generator, so the classifier can learn the generator's patterns.",
+        "- Splits are vendor-disjoint, but every split covers the same time range.",
+        "- The anomaly threshold uses validation labels; the Isolation Forest itself is unsupervised.",
+        "- Feature history uses only a vendor's earlier invoices, up to 200 prior rows at inference.",
+        "",
+    ]
+    return "\n".join(parts)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Write documentation/ml-evaluation.md.")
+    parser.add_argument("--latest", action="store_true", help="Use the newest artifact directory.")
+    parser.add_argument("--train", action="store_true", help="Train a new model first.")
+    parser.add_argument("--output", type=Path, default=OUTPUT_PATH)
+    args = parser.parse_args()
+
+    root = default_artifact_root()
+    if args.train:
+        from ml.pipeline import train_model
+
+        outcome = train_model(artifact_root=root)
+        artifact = outcome.artifact_path
+        print(f"Trained and saved model {outcome.version}")
+    elif args.latest:
+        artifact = _find_latest_artifact(root)
+    else:
+        artifact = _active_artifact(root)
+
+    bundle = ModelBundle.load(artifact)
+    markdown = build_markdown(bundle)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(markdown, encoding="utf-8")
+    print(f"Wrote {args.output}")
+    print(f"Model: {bundle.metadata.get('model_name')} {bundle.metadata.get('version')}")
+    test = (bundle.metrics.get("classifier") or {}).get("test", {})
+    print(f"Classifier test F1={test.get('f1')} PR-AUC={test.get('pr_auc')} ROC-AUC={test.get('roc_auc')}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
