@@ -607,8 +607,9 @@ def evidence_aggregation(
 _SYNTHESIS_SYSTEM = """You summarise a procurement investigation.
 Use only the findings in the input. Do not invent facts, names, amounts, clauses,
 documents or IDs. Every finding id you cite must exist. Every number you write must
-appear in the findings. Return only JSON:
-{"summary": "short factual summary", "finding_ids": ["F-001"], "confidence": 0.0}
+appear in the findings. Do not copy the placeholder text in the example.
+Return only JSON:
+{"summary": "<two factual sentences about the findings>", "finding_ids": ["F-001"], "confidence": 0.0}
 """
 
 

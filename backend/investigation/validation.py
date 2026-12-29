@@ -19,6 +19,8 @@ ALLOWED_ACTIONS: tuple[str, ...] = (
 _RISK_LEVELS = ("low", "medium", "high", "critical")
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _FINDING_ID = re.compile(r"\bF-\d{1,3}\b")
+# Example text from the prompt that a local model sometimes copies as its answer.
+_PLACEHOLDER_SUMMARIES = frozenset({"short factual summary", "short factual summary."})
 
 
 class SynthesisOutput(BaseModel):
@@ -62,6 +64,9 @@ def validate_synthesis(
         parsed = SynthesisOutput.model_validate(payload)
     except ValidationError as exc:
         return None, f"invalid_synthesis_schema: {exc.error_count()} error(s)"
+
+    if parsed.summary.strip().lower() in _PLACEHOLDER_SUMMARIES:
+        return None, "placeholder_summary"
 
     known_ids = {finding["finding_id"] for finding in findings}
     unknown = [value for value in parsed.finding_ids if value not in known_ids]

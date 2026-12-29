@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.utils.synthetic import SyntheticInvoice, make_text_pdf
 from investigation import llm
+from investigation.validation import validate_synthesis
 from tests.conftest import API
 from tests.helpers import upload_and_fetch
 
@@ -277,3 +278,24 @@ def test_dashboard_and_reports_use_live_data(
     assert len(body["spending_trend"]) == 6
     assert body["recent_investigations"] == []
     assert body["risk_category_distribution"]
+
+
+def test_synthesis_rejects_copied_prompt_placeholder() -> None:
+    """The local model sometimes echoes the JSON example from the prompt."""
+    findings = [
+        {
+            "finding_id": "F-001",
+            "category": "duplicate",
+            "title": "Possible duplicate invoice",
+            "detail": "Invoice number INV-1 was seen before.",
+            "severity": "high",
+            "confidence": 0.9,
+            "source_refs": [],
+        }
+    ]
+    payload = {"summary": "short factual summary", "finding_ids": ["F-001"], "confidence": 0.0}
+
+    parsed, reason = validate_synthesis(payload, findings)
+
+    assert parsed is None
+    assert reason == "placeholder_summary"

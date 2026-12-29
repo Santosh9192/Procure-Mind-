@@ -36,6 +36,52 @@ Current status:
   PostgreSQL and Redis, and full architecture, schema, API, installation, deployment, security
   and demo documentation.
 
+## Screenshots
+
+Every screenshot below comes from the running application with a real PostgreSQL database.
+The records are invoices, purchase orders and alerts created through the API. Nothing is
+mocked. The demo organization is "Northwind Industrial Group".
+
+**Dashboard** - live spend, open alerts, risk categories and recent investigations.
+
+<img src="documentation/screenshots/dashboard.png" alt="Dashboard with live procurement metrics" width="900" />
+
+**Invoices** - extracted invoices with purchase order match status and exceptions.
+
+<img src="documentation/screenshots/invoices.png" alt="Invoice list with match status" width="900" />
+
+**Risk alerts** - deterministic rule hits with severity, category and review status.
+
+<img src="documentation/screenshots/risk-alerts.png" alt="Risk alerts list" width="900" />
+
+**Investigation workspace** - agent steps, cited findings, AI synthesis, recommendation and the
+human approval gate.
+
+<img src="documentation/screenshots/investigations.png" alt="Investigation workspace with findings and approval buttons" width="900" />
+
+**Reports** - approved investigation reports with the human decision.
+
+<img src="documentation/screenshots/reports.png" alt="Reports list" width="900" />
+
+**Vendors** - vendor master data, bank details and risk exposure.
+
+<img src="documentation/screenshots/vendors.png" alt="Vendor list" width="900" />
+
+**Vendor detail** - profile, ML risk analysis and profile change history.
+
+<img src="documentation/screenshots/vendor-detail.png" alt="Vendor detail with ML risk analysis" width="900" />
+
+**Knowledge base** - policy documents indexed for grounded answers with page citations.
+
+<img src="documentation/screenshots/knowledge.png" alt="Knowledge base with an indexed policy" width="900" />
+
+**Sign in** - organization login and new organization registration.
+
+<img src="documentation/screenshots/login.png" alt="Sign in page" width="900" />
+
+More captures and the steps to reproduce them are in
+[`documentation/screenshots.md`](documentation/screenshots.md).
+
 ## Layout
 
 ```
@@ -316,7 +362,7 @@ installed on the development machine. The API and frontend were verified outside
 | [`deployment.md`](documentation/deployment.md) | Compose stack, TLS, backups, upgrades, scaling, monitoring |
 | [`security.md`](documentation/security.md) | Implemented controls, tests that cover them, known limits |
 | [`demo-scenarios.md`](documentation/demo-scenarios.md) | Five end-to-end demo scripts |
-| [`screenshots.md`](documentation/screenshots.md) | Real browser captures of login, dashboard, invoices, alerts, investigations and reports |
+| [`screenshots.md`](documentation/screenshots.md) | Real browser captures of login, dashboard, invoices, alerts, investigations, reports, vendors and knowledge base |
 | [`frontend.md`](documentation/frontend.md) | Frontend structure, roles and UI behaviour |
 | [`ml-evaluation.md`](documentation/ml-evaluation.md) | Model metrics and evaluation method |
 | [`rag-evaluation.md`](documentation/rag-evaluation.md) | Retrieval and grounding metrics |
@@ -513,7 +559,7 @@ Docker was not available, so container verification is the one major incomplete 
 | Deployment | Deployment instructions | `documentation/deployment.md` with TLS, backups, upgrades, scaling |
 | Documentation | Architecture, schema, API, install, deployment, security, demos | All written and linked from this README |
 | Documentation | ML and RAG evaluation | Existing reports kept in sync with the code |
-| Documentation | Screenshots | Six real browser captures in `documentation/screenshots/` |
+| Documentation | Screenshots | Nine real browser captures in `documentation/screenshots/`, shown in the README |
 
 ### Incomplete
 
